@@ -2005,9 +2005,10 @@ void reader_set_defaults(struct s_reader *rdr)
 	config_list_set_defaults(reader_opts, rdr);
 }
 
-int32_t init_readerdb(void)
+static int32_t free_reader_list(LLIST **list);
+
+static int32_t load_readerdb(LLIST **out_readers)
 {
-	configured_readers = ll_create("configured_readers");
 	FILE *fp = open_config_file(cs_srvr);
 	if(!fp)
 		{ return 1; }
@@ -2016,19 +2017,29 @@ int32_t init_readerdb(void)
 	char *value, *token;
 
 	if(!cs_malloc(&token, MAXLINESIZE))
-		{ return 1; }
+	{
+		fclose(fp);
+		return 1;
+	}
 
-	if(!configured_readers)
-		{ configured_readers = ll_create("configured_readers"); }
+	LLIST *readers = ll_create("configured_readers");
+	if(!readers)
+	{
+		NULLFREE(token);
+		fclose(fp);
+		return 1;
+	}
 
 	struct s_reader *rdr;
 	if(!cs_malloc(&rdr, sizeof(struct s_reader)))
 	{
+		ll_destroy(&readers);
 		NULLFREE(token);
+		fclose(fp);
 		return 1;
 	}
 
-	ll_append(configured_readers, rdr);
+	ll_append(readers, rdr);
 	while(fgets(token, MAXLINESIZE, fp))
 	{
 		int32_t l;
@@ -2041,11 +2052,15 @@ int32_t init_readerdb(void)
 			if(rdr->label[0] && rdr->typ)
 			{
 				struct s_reader *newreader;
-				if(cs_malloc(&newreader, sizeof(struct s_reader)))
+				if(!cs_malloc(&newreader, sizeof(struct s_reader)))
 				{
-					ll_append(configured_readers, newreader);
-					rdr = newreader;
+					free_reader_list(&readers);
+					NULLFREE(token);
+					fclose(fp);
+					return 1;
 				}
+				ll_append(readers, newreader);
+				rdr = newreader;
 			}
 			reader_set_defaults(rdr);
 			continue;
@@ -2059,21 +2074,20 @@ int32_t init_readerdb(void)
 		chk_reader(trim(strtolower(token)), trim(value), rdr);
 	}
 	NULLFREE(token);
+
 #if defined(MODULE_CCCAM) || defined(MODULE_NEWCAMD) || defined(MODULE_CAMD35) || defined(MODULE_RADEGAST)
 	if(cfg.cccam_cfg_enabled)
 	{
-		read_cccamcfg("CCcam.cfg");
+		read_cccamcfg_list("CCcam.cfg", readers);
 	}
-	if(open_config_file("ncam.fs"))
-	{
-		read_cccamcfg("ncam.fs");
-	}
+	read_cccamcfg_list("ncam.fs", readers);
 #endif
-	LL_ITER itr = ll_iter_create(configured_readers);
+
+	LL_ITER itr = ll_iter_create(readers);
 	while((rdr = ll_iter_next(&itr)) && rdr->from_cccam_cfg)   //free duplicate reader
 	{
 		struct s_reader *rdr2;
-		LL_ITER iter = ll_iter_create(configured_readers);
+		LL_ITER iter = ll_iter_create(readers);
 		while((rdr2 = ll_iter_next(&iter)))
 		{
 			if(rdr != rdr2 && !strcmp(rdr->device, rdr2->device)
@@ -2086,14 +2100,28 @@ int32_t init_readerdb(void)
 		}
 	}
 
-	itr = ll_iter_create(configured_readers);
+	itr = ll_iter_create(readers);
 	while((rdr = ll_iter_next(&itr)))   // build active readers list
 	{
 		reader_fixups_fn(rdr);
 		module_reader_set(rdr);
 	}
+
 	fclose(fp);
-	return (0);
+	*out_readers = readers;
+	return 0;
+}
+
+int32_t init_readerdb(void)
+{
+	LLIST *readers = NULL;
+	if(load_readerdb(&readers) != 0)
+	{
+		configured_readers = ll_create("configured_readers");
+		return 1;
+	}
+	configured_readers = readers;
+	return 0;
 }
 
 void free_reader(struct s_reader *rdr)
@@ -2154,18 +2182,27 @@ void free_reader(struct s_reader *rdr)
 	add_garbage(rdr);
 }
 
-int32_t free_readerdb(void)
+static int32_t free_reader_list(LLIST **list)
 {
-	int count = 0;
+	int32_t count = 0;
+	if(!list || !*list)
+		{ return 0; }
+
 	struct s_reader *rdr;
-	LL_ITER itr = ll_iter_create(configured_readers);
+	LL_ITER itr = ll_iter_create(*list);
 	while((rdr = ll_iter_next(&itr)))
 	{
 		free_reader(rdr);
 		count++;
 	}
+	ll_destroy(list);
+	return count;
+}
+
+int32_t free_readerdb(void)
+{
+	int32_t count = free_reader_list(&configured_readers);
 	cs_log("readerdb %d readers freed", count);
-	ll_destroy(&configured_readers);
 	return count;
 }
 
@@ -2191,6 +2228,12 @@ int32_t write_server(void)
 
 void reload_readerdb(void)
 {
+	LLIST *new_readers = NULL;
+	if(load_readerdb(&new_readers) != 0)
+	{
+		cs_log("readerdb reload failed: keeping existing readers");
+		return;
+	}
 	cs_readlock(__func__, &readerlist_lock);
 	int32_t cap = ll_count(configured_readers);
 	cs_readunlock(__func__, &readerlist_lock);
@@ -2361,6 +2404,7 @@ void reload_readerdb(void)
 		if(ok)
 		{
 			old_readers = configured_readers;
+			configured_readers = new_readers;
 		}
 		cs_writeunlock(__func__, &readerlist_lock);
 	}
@@ -2406,6 +2450,5 @@ void reload_readerdb(void)
 
 	int32_t count = free_reader_list(&old_readers); // release the old readerdb
 	cs_log("readerdb %d readers freed", count);
-	init_readerdb(); // reload the new readerdb
 	init_cardreader(); // start the readers
 }

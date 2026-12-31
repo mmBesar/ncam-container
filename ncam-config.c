@@ -1524,7 +1524,7 @@ struct ecmtw get_twin(ECM_REQUEST *er)
 #endif
 
 #if defined(MODULE_CCCAM) || defined(MODULE_NEWCAMD) || defined(MODULE_CAMD35) || defined(MODULE_RADEGAST)
-static int add_reader_from_line(char s[510], int type, bool fs)
+static int add_reader_from_line_list(char s[510], int type, bool fs, LLIST *readers)
 {
 	if(!s || !type) { return 0; }
 
@@ -1585,7 +1585,7 @@ static int add_reader_from_line(char s[510], int type, bool fs)
 	}
 
 	if(!proto || !type || (port <= 0) || (port > 65535) || (ret < paracount)) { return 0; }
-	LL_ITER itr = ll_iter_create(configured_readers);
+	LL_ITER itr = ll_iter_create(readers);
 	struct s_reader *prdr = NULL;
 	while((prdr = ll_iter_next(&itr)))
 	{
@@ -1694,14 +1694,19 @@ static int add_reader_from_line(char s[510], int type, bool fs)
 		break;
 	}
 	chk_reader("services", "!emulator", rdr); // ncam.services
-	ll_append(configured_readers, rdr);
+	ll_append(readers, rdr);
 	cs_debug_mask(D_READER, "Add reader device=%s,%d (typ:0x%X, protocol=%s)", rdr->device, rdr->r_port, rdr->typ, proto);
 	return ret;
 }
 
+static int add_reader_from_line(char *s, int type, bool fs)
+{
+	return add_reader_from_line_list(s, type, fs, configured_readers);
+}
+
 int32_t c, n;
 #if defined(WITH_LIBCURL) && (defined(MODULE_CCCAM) || defined(MODULE_NEWCAMD))
-static void down_line(char url[512], bool fs)
+static void down_line(char url[512], bool fs, LLIST *readers)
 {
 	CURL *curl_handle;
 	struct MemoryStruct chunk;
@@ -1765,7 +1770,7 @@ static void down_line(char url[512], bool fs)
 }
 #endif
 
-void read_cccamcfg(const char *file)
+void read_cccamcfg_list(const char *file, LLIST *readers)
 {
 	FILE *fp;
 	char *path;
@@ -1843,7 +1848,7 @@ void read_cccamcfg(const char *file)
 
 			if (type)
 			{
-				switch(add_reader_from_line(line + 2, type, fs))
+				switch(add_reader_from_line_list(line + 2, type, fs, readers))
 				{
 					case 1: c++; break;
 					case 2: n++; break;
@@ -1855,7 +1860,7 @@ void read_cccamcfg(const char *file)
 #if defined(WITH_LIBCURL) && (defined(MODULE_CCCAM) || defined(MODULE_NEWCAMD))
 		else if(line[0] == 'h' && line[1] == 't' && line[2] == 't' && line[3] == 'p')
 		{
-			down_line(line, fs);
+			down_line(line, fs, readers);
 		}
 #endif
 	}
@@ -1863,5 +1868,10 @@ void read_cccamcfg(const char *file)
 	fclose(fp);
 	NULLFREE(path);
 	return;
+}
+
+void read_cccamcfg(const char *file)
+{
+	read_cccamcfg_list(file, configured_readers);
 }
 #endif

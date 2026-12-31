@@ -261,7 +261,7 @@ int32_t check_ip(struct s_ip *ip, IN_ADDR_T n)
 uint32_t cs_getIPfromHost(const char *hostname)
 {
 	uint32_t result = 0;
-	struct addrinfo hints, *res = NULL, *ai;
+	struct addrinfo hints, *res = NULL;
 	memset(&hints, 0, sizeof(hints));
 	hints.ai_socktype = SOCK_STREAM;
 	hints.ai_family = AF_INET;
@@ -285,7 +285,7 @@ void cs_getIPv6fromHost(const char *hostname, struct in6_addr *addr, struct sock
 {
 	uint32_t ipv4addr = 0;
 	uint8_t ipv6_found = 0;
-	struct addrinfo hints, *res = NULL;
+	struct addrinfo hints, *res = NULL, *ai;
 	memset(&hints, 0, sizeof(hints));
 	hints.ai_socktype = SOCK_STREAM;
 

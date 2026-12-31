@@ -362,7 +362,7 @@ void cs_gettime(struct timespec *ts)
 	clock_type = CLOCK_TYPE_REALTIME;
 	return;
 #if 0
-lif defined (__MACH__)
+#if defined (__MACH__)
 // OS X does not have clock_gettime, use clock_get_time
 	clock_serv_t cclock;
 	mach_timespec_t mts;
