@@ -9406,6 +9406,7 @@ static char *send_ncam_cacheex(struct templatevars * vars, struct uriparams * pa
 #ifdef CS_CACHEEX_AIO
 			tpl_addVar(vars, TPLAPPEND, rowvariable, tpl_getTpl(vars, "CACHEEXAIOTABLEROW"));
 #else
+			tpl_addVar(vars, TPLADD, "ROWCLASS", "");
 			tpl_addVar(vars, TPLAPPEND, rowvariable, tpl_getTpl(vars, "CACHEEXTABLEROW"));
 #endif
 
@@ -9443,6 +9444,12 @@ static char *send_ncam_cacheex(struct templatevars * vars, struct uriparams * pa
 						tpl_addVar(vars, TPLADD, "PUSH", "");
 					}
 					tpl_addVar(vars, TPLADD, "HIT", "");
+					if(!apicall) // the API has no peer rows, so keep the peer counters there
+					{
+						tpl_addVar(vars, TPLADD, "ERR", "");
+						tpl_addVar(vars, TPLADD, "ERRCW", "");
+						tpl_addVar(vars, TPLADD, "CWCINFO", "");
+					}
 #ifdef CS_CACHEEX_AIO
 					tpl_addVar(vars, TPLADD, "REL_CACHEXHITGOT", "");
 #endif
@@ -9461,6 +9468,7 @@ static char *send_ncam_cacheex(struct templatevars * vars, struct uriparams * pa
 #ifdef CS_CACHEEX_AIO
 						tpl_addVar(vars, TPLAPPEND, rowvariable, tpl_getTpl(vars, "CACHEEXAIOTABLEROWSTATS"));
 #else
+						tpl_addVar(vars, TPLADD, "ROWCLASS", "detailrow");
 						tpl_addVar(vars, TPLAPPEND, rowvariable, tpl_getTpl(vars, "CACHEEXTABLEROW"));
 #endif
 					}
