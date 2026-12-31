@@ -2041,13 +2041,9 @@ static char *send_ncam_config(struct templatevars *vars, struct uriparams *param
 	else { return send_ncam_config_global(vars, params); }
 }
 
-static void inactivate_reader(struct s_reader *rdr)
+static bool inactivate_reader(struct s_reader *rdr)
 {
-	rdr->enable = 0;
-	if(rdr->client)
-		{ restart_cardreader(rdr, 1); }
-	else
-		{ remove_reader_from_active(rdr); }
+	return retire_cardreader(rdr);
 }
 
 static bool picon_exists(char *name)
@@ -2244,14 +2240,20 @@ static char *send_ncam_reader(struct templatevars *vars, struct uriparams *param
 			rdr = get_reader_by_label(getParam(params, "label"));
 			if(rdr)
 			{
-				inactivate_reader(rdr);
-				cs_writelock(__func__, &readerlist_lock);
-				ll_remove(configured_readers, rdr);
-				cs_writeunlock(__func__, &readerlist_lock);
+				if(!inactivate_reader(rdr))
+				{
+					tpl_addMsg(vars, "Reader cleanup timed out; deletion aborted!");
+				}
+				else
+				{
+					cs_writelock(__func__, &readerlist_lock);
+					ll_remove(configured_readers, rdr);
+					cs_writeunlock(__func__, &readerlist_lock);
 
-				free_reader(rdr);
+					free_reader(rdr);
 
-				if(write_server() != 0) { tpl_addMsg(vars, "Write Config failed!"); }
+					if(write_server() != 0) { tpl_addMsg(vars, "Write Config failed!"); }
+				}
 			}
 		}
 	}
